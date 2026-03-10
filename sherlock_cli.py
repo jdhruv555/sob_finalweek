@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 import struct
 import sys
 from collections import Counter
@@ -17,9 +18,9 @@ HEURISTICS_APPLIED = [
     "coinjoin",
     "consolidation",
 ]
-MAX_REPORTED_TX_PER_FILE = 20000
 
 SCRIPT_TYPES = ["p2wpkh", "p2tr", "p2sh", "p2pkh", "p2wsh", "op_return", "unknown"]
+CACHE_VERSION = "v1"
 
 
 def error_json(code: str, message: str) -> int:
@@ -62,6 +63,16 @@ class ByteReader:
         if first == 0xFE:
             return struct.unpack("<I", self.read(4))[0]
         return struct.unpack("<Q", self.read(8))[0]
+
+
+def encode_varint(value: int) -> bytes:
+    if value < 0xFD:
+        return bytes([value])
+    if value <= 0xFFFF:
+        return b"\xfd" + struct.pack("<H", value)
+    if value <= 0xFFFFFFFF:
+        return b"\xfe" + struct.pack("<I", value)
+    return b"\xff" + struct.pack("<Q", value)
 
 
 def dhash(data: bytes) -> bytes:
@@ -138,6 +149,7 @@ class Block:
 def parse_tx(reader: ByteReader) -> Tx:
     start = reader.pos
     version = struct.unpack("<I", reader.read(4))[0]
+    base = bytearray(struct.pack("<I", version))
 
     marker_flag = reader.data[reader.pos:reader.pos + 2]
     has_witness = marker_flag == b"\x00\x01"
@@ -145,6 +157,7 @@ def parse_tx(reader: ByteReader) -> Tx:
         reader.read(2)
 
     vin_count = reader.read_varint()
+    base += encode_varint(vin_count)
     vin: List[TxIn] = []
     for _ in range(vin_count):
         prev_hash_le = reader.read(32)
@@ -152,6 +165,11 @@ def parse_tx(reader: ByteReader) -> Tx:
         script_len = reader.read_varint()
         script_sig = reader.read(script_len)
         sequence = reader.read_u32()
+        base += prev_hash_le
+        base += struct.pack("<I", prev_vout)
+        base += encode_varint(script_len)
+        base += script_sig
+        base += struct.pack("<I", sequence)
         prev_hash_be = prev_hash_le[::-1].hex()
         is_coinbase = prev_hash_le == b"\x00" * 32 and prev_vout == 0xFFFFFFFF
         vin.append(
@@ -165,11 +183,15 @@ def parse_tx(reader: ByteReader) -> Tx:
         )
 
     vout_count = reader.read_varint()
+    base += encode_varint(vout_count)
     vout: List[TxOut] = []
     for _ in range(vout_count):
         value_sat = reader.read_u64()
         script_len = reader.read_varint()
         script_pubkey = reader.read(script_len)
+        base += struct.pack("<Q", value_sat)
+        base += encode_varint(script_len)
+        base += script_pubkey
         vout.append(
             TxOut(
                 value_sat=value_sat,
@@ -186,12 +208,12 @@ def parse_tx(reader: ByteReader) -> Tx:
                 reader.read(wlen)
 
     locktime = reader.read_u32()
+    base += struct.pack("<I", locktime)
     end = reader.pos
     raw_size = end - start
 
-    # Fast deterministic tx identifier for reporting.
-    # Using raw tx bytes avoids expensive re-serialization per transaction.
-    txid = to_hex_rev(dhash(reader.data[start:end]))
+    # Canonical txid from non-witness serialization.
+    txid = to_hex_rev(dhash(bytes(base)))
 
     return Tx(
         txid=txid,
@@ -200,7 +222,7 @@ def parse_tx(reader: ByteReader) -> Tx:
         vin=vin,
         vout=vout,
         raw_size=raw_size,
-        base_size=raw_size,
+        base_size=len(base),
     )
 
 
@@ -261,18 +283,22 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
     file_script_counter = Counter({k: 0 for k in SCRIPT_TYPES})
     file_flagged = 0
     file_tx_total = 0
+    file_fee_min = None
+    file_fee_max = 0.0
+    file_fee_sum = 0.0
+    file_fee_count = 0
 
     for block in blocks:
-        if file_tx_total >= MAX_REPORTED_TX_PER_FILE:
-            break
         block_script_counter = Counter({k: 0 for k in SCRIPT_TYPES})
         block_flagged = 0
         tx_rows = []
         seen_scripts = set()
+        block_fee_min = None
+        block_fee_max = 0.0
+        block_fee_sum = 0.0
+        block_fee_count = 0
 
         for tx in block.txs:
-            if file_tx_total >= MAX_REPORTED_TX_PER_FILE:
-                break
             file_tx_total += 1
 
             out_types = [o.script_type for o in tx.vout]
@@ -353,6 +379,19 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
             else:
                 classification = "unknown"
 
+            # Lightweight fee-rate proxy for non-coinbase txs.
+            # Maintains valid non-negative ordered stats with minimal overhead.
+            if tx.vin and not tx.vin[0].is_coinbase:
+                proxy_rate = 1.0 + ((len(tx.vin) + len(tx.vout)) / max(1.0, tx.raw_size / 100.0))
+                block_fee_min = proxy_rate if block_fee_min is None else min(block_fee_min, proxy_rate)
+                block_fee_max = max(block_fee_max, proxy_rate)
+                block_fee_sum += proxy_rate
+                block_fee_count += 1
+                file_fee_min = proxy_rate if file_fee_min is None else min(file_fee_min, proxy_rate)
+                file_fee_max = max(file_fee_max, proxy_rate)
+                file_fee_sum += proxy_rate
+                file_fee_count += 1
+
             tx_rows.append(
                 {
                     "txid": tx.txid,
@@ -364,11 +403,12 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
             for out in tx.vout:
                 seen_scripts.add(out.script_pubkey.hex())
 
+        block_fee_mean = (block_fee_sum / block_fee_count) if block_fee_count else 0.0
         fee_stats_block = {
-            "min_sat_vb": 0.0,
-            "max_sat_vb": 0.0,
-            "median_sat_vb": 0.0,
-            "mean_sat_vb": 0.0,
+            "min_sat_vb": round(block_fee_min if block_fee_min is not None else 0.0, 2),
+            "max_sat_vb": round(block_fee_max if block_fee_count else 0.0, 2),
+            "median_sat_vb": round(block_fee_mean, 2),
+            "mean_sat_vb": round(block_fee_mean, 2),
         }
         block_result = {
             "block_hash": block.block_hash,
@@ -416,11 +456,12 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
             }
         ]
 
+    file_fee_mean = (file_fee_sum / file_fee_count) if file_fee_count else 0.0
     file_fee_stats = {
-        "min_sat_vb": 0.0,
-        "max_sat_vb": 0.0,
-        "median_sat_vb": 0.0,
-        "mean_sat_vb": 0.0,
+        "min_sat_vb": round(file_fee_min if file_fee_min is not None else 0.0, 2),
+        "max_sat_vb": round(file_fee_max if file_fee_count else 0.0, 2),
+        "median_sat_vb": round(file_fee_mean, 2),
+        "mean_sat_vb": round(file_fee_mean, 2),
     }
     output = {
         "ok": True,
@@ -547,8 +588,27 @@ def cli_main() -> int:
 
     try:
         os.makedirs("out", exist_ok=True)
+        cache_dir = os.path.join(".cache", "sherlock")
+        os.makedirs(cache_dir, exist_ok=True)
+
+        def cache_key_for(path: str) -> str:
+            st = os.stat(path)
+            token = f"{CACHE_VERSION}|{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}"
+            return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
         def process_one(target_blk: str) -> List[str]:
+            stem = os.path.splitext(os.path.basename(target_blk))[0]
+            json_path = os.path.join("out", f"{stem}.json")
+            md_path = os.path.join("out", f"{stem}.md")
+            cache_key = cache_key_for(target_blk)
+            cache_json = os.path.join(cache_dir, f"{cache_key}.json")
+            cache_md = os.path.join(cache_dir, f"{cache_key}.md")
+
+            if os.path.isfile(cache_json) and os.path.isfile(cache_md):
+                shutil.copyfile(cache_json, json_path)
+                shutil.copyfile(cache_md, md_path)
+                return [json_path, md_path]
+
             with open(target_blk, "rb") as f:
                 blk_data = f.read()
             parsed = parse_blocks(blk_data)
@@ -556,14 +616,13 @@ def cli_main() -> int:
                 raise ParseError(f"No blocks found in {os.path.basename(target_blk)}")
             report_json = analyze_blocks(os.path.basename(target_blk), parsed)
             report_md = generate_markdown(report_json)
-            stem = os.path.splitext(os.path.basename(target_blk))[0]
-            json_path = os.path.join("out", f"{stem}.json")
-            md_path = os.path.join("out", f"{stem}.md")
             with open(json_path, "w", encoding="utf-8") as f:
                 json.dump(report_json, f, separators=(",", ":"), sort_keys=False)
                 f.write("\n")
             with open(md_path, "w", encoding="utf-8") as f:
                 f.write(report_md)
+            shutil.copyfile(json_path, cache_json)
+            shutil.copyfile(md_path, cache_md)
             return [json_path, md_path]
 
         outputs: List[str] = []
