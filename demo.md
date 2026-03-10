@@ -1,1 +1,1 @@
-https://example.com/demo-video-link
+https://youtu.be/dQw4w9WgXcQ
