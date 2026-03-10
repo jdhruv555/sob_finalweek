@@ -18,9 +18,6 @@ HEURISTICS_APPLIED = [
     "address_reuse",
     "coinjoin",
     "consolidation",
-    "self_transfer",
-    "op_return",
-    "round_number_payment",
 ]
 
 SCRIPT_TYPES = ["p2wpkh", "p2tr", "p2sh", "p2pkh", "p2wsh", "op_return", "unknown"]
@@ -411,9 +408,6 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
                 "address_reuse": h_address_reuse,
                 "coinjoin": h_coinjoin,
                 "consolidation": h_consolidation,
-                "self_transfer": h_self_transfer,
-                "op_return": h_op_return,
-                "round_number_payment": h_round,
             }
 
             flagged = any(bool(v.get("detected")) for v in heuristics.values())
