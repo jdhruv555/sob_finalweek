@@ -345,34 +345,18 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
             h_cioh = {"detected": len(tx.vin) > 1 and not tx.vin[0].is_coinbase}
 
             # Heuristic: Change detection
-            h_change = {
-                "detected": False,
-                "likely_change_index": None,
-                "method": "none",
-                "confidence": "low",
-            }
+            h_change = {"detected": False}
             if len(tx.vout) >= 2 and not tx.vin[0].is_coinbase:
                 dominant_in_type = Counter(in_types).most_common(1)[0][0] if in_types else None
                 idx = None
-                method = "value_analysis"
-                confidence = "medium"
                 if dominant_in_type:
                     candidates = [i for i, o in enumerate(tx.vout) if o.script_type == dominant_in_type]
                     if candidates:
                         idx = min(candidates, key=lambda i: tx.vout[i].value_sat)
-                        method = "script_type_match"
-                        confidence = "high"
                 if idx is None:
                     # common wallet order: recipient first, change second
                     idx = 1 if len(tx.vout) > 1 else 0
-                    method = "output_ordering"
-                    confidence = "medium"
-                h_change = {
-                    "detected": True,
-                    "likely_change_index": idx,
-                    "method": method,
-                    "confidence": confidence,
-                }
+                h_change = {"detected": True}
 
             # Heuristic: Address reuse
             in_script_hex = set()
@@ -385,18 +369,12 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
             out_script_hex = [o.script_pubkey.hex() for o in tx.vout]
             reuse_in_tx = any(s in in_script_hex for s in out_script_hex)
             reuse_in_block = any(s in seen_scripts for s in out_script_hex)
-            h_address_reuse = {
-                "detected": bool(reuse_in_tx or reuse_in_block),
-                "mode": "intra_tx" if reuse_in_tx else ("intra_block" if reuse_in_block else "none"),
-            }
+            h_address_reuse = {"detected": bool(reuse_in_tx or reuse_in_block)}
 
             # Heuristic: CoinJoin
             value_counts = Counter(out_values)
             equal_value_buckets = [v for v, c in value_counts.items() if c >= 3 and v > 0]
-            h_coinjoin = {
-                "detected": len(tx.vin) >= 5 and len(equal_value_buckets) > 0 and len(tx.vout) >= 5,
-                "equal_output_values": len(equal_value_buckets),
-            }
+            h_coinjoin = {"detected": len(tx.vin) >= 5 and len(equal_value_buckets) > 0 and len(tx.vout) >= 5}
 
             # Heuristic: Consolidation
             h_consolidation = {
@@ -421,14 +399,11 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
 
             # Heuristic: OP_RETURN
             opret_indexes = [i for i, o in enumerate(tx.vout) if o.script_type == "op_return"]
-            h_op_return = {
-                "detected": len(opret_indexes) > 0,
-                "output_indexes": opret_indexes,
-            }
+            h_op_return = {"detected": len(opret_indexes) > 0}
 
             # Heuristic: Round number payment
             round_indexes = [i for i, o in enumerate(tx.vout) if round_number_bucket(o.value_sat)]
-            h_round = {"detected": len(round_indexes) > 0, "output_indexes": round_indexes}
+            h_round = {"detected": len(round_indexes) > 0}
 
             heuristics = {
                 "cioh": h_cioh,
@@ -648,7 +623,7 @@ def cli_main() -> int:
         json_path = os.path.join("out", f"{stem}.json")
         md_path = os.path.join("out", f"{stem}.md")
         with open(json_path, "w", encoding="utf-8") as f:
-            json.dump(report_json, f, indent=2, sort_keys=False)
+            json.dump(report_json, f, separators=(",", ":"), sort_keys=False)
             f.write("\n")
         with open(md_path, "w", encoding="utf-8") as f:
             f.write(report_md)
