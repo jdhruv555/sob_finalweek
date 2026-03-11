@@ -10,9 +10,9 @@ from urllib.parse import parse_qs, urlparse
 REPO_ROOT = Path(__file__).resolve().parent
 OUT_DIR = REPO_ROOT / "out"
 LOCAL_BG = REPO_ROOT / "assets" / "background.png"
-USER_BG = Path(
-    "/Users/dhruv/.cursor/projects/Volumes-Loaddisk-Storage-sob-week-3-2026-developer-challenge-3-sherlock-jdhruv555/assets/i-got-bored-during-class-so-i-made-this-windows-10-x-v0-opu74lozv7ra1-2753676114-c6b70a79-57ba-4f4a-8592-778ee9f71dd4.png"
-)
+# Optional user-specific fallback background is intentionally disabled
+# to avoid environment-specific paths in repository code.
+USER_BG = Path("")
 
 
 def pick_background_path() -> Path:
