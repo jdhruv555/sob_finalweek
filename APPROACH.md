@@ -264,6 +264,12 @@ flowchart LR
    - transaction filtering
    - click-to-inspect transaction detail payloads
 
+### UI Snapshot
+
+![Sherlock Visualizer UI](assets/ui-preview.png)
+
+I chose this background style on purpose: while users inspect heuristics and suspicious transaction patterns, they get a playful "Sherlock at the window" vibe in the backdrop. It keeps the experience fun without getting in the way of the analysis flow xD
+
 ---
 
 ## Runtime Optimizations (for 10-minute autograder limit)
