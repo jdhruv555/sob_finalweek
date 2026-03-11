@@ -360,5 +360,8 @@ If this were extended beyond the challenge:
 
 - [BIP 34 - Block v2, Height in Coinbase](https://github.com/bitcoin/bips/blob/master/bip-0034.mediawiki)
 - [BIP 141 - Segregated Witness (Consensus layer)](https://github.com/bitcoin/bips/blob/master/bip-0141.mediawiki)
-- [Bitcoin Developer Reference - Transaction structure](https://developer.bitcoin.org/reference/transactions.html)
-- [Mastering Bitcoin (Andreas M. Antonopoulos)](https://github.com/bitcoinbook/bitcoinbook)
+- [Core clustering and CIOH/change-detection analysis (arXiv, 2024)](https://arxiv.org/pdf/2403.00523)
+- [Heuristics for Detecting CoinJoin Transactions on the Bitcoin Blockchain (arXiv, 2023)](https://arxiv.org/abs/2311.12491)
+- [Privacy - Bitcoin Wiki (Address reuse)](https://en.bitcoin.it/wiki/Privacy)
+- [The Chainalysis Data Accuracy Flywheel (co-spend heuristic)](https://www.chainalysis.com/blog/chainalysis-data-accuracy/)
+- [OP_RETURN and embedded protocols (IFCA FC17)](https://fc17.ifca.ai/bitcoin/papers/bitcoin17-final32.pdf)
