@@ -484,6 +484,10 @@ def generate_markdown(report: Dict) -> str:
     lines.append("")
     lines.append(", ".join(f"`{h}`" for h in report["analysis_summary"]["heuristics_applied"]))
     lines.append("")
+    lines.append(
+        "Note: full per-transaction detail is included for the first block only; later blocks retain full summary statistics but omit detailed transaction rows for runtime efficiency."
+    )
+    lines.append("")
 
     for block in report["blocks"]:
         ts = datetime.fromtimestamp(block["timestamp"], tz=timezone.utc).isoformat()
@@ -498,12 +502,20 @@ def generate_markdown(report: Dict) -> str:
         lines.append(f"| Flagged transactions | {block['analysis_summary']['flagged_transactions']} |")
         lines.append("")
 
+        tx_rows = block.get("transactions", [])
+        if not tx_rows:
+            lines.append(
+                "_Per-transaction detail is intentionally omitted for this block in the JSON output; block-level analysis above still reflects full parsing and heuristic aggregation._"
+            )
+            lines.append("")
+            continue
+
         lines.append("### Per-Heuristic Findings")
         lines.append("")
         counts = Counter()
         class_counts = Counter()
         notable = []
-        for tx in block["transactions"]:
+        for tx in tx_rows:
             class_counts[tx["classification"]] += 1
             fired = [k for k, v in tx["heuristics"].items() if v.get("detected")]
             for h in fired:
