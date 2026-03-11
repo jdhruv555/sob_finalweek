@@ -309,6 +309,67 @@ INDEX_HTML = """<!doctype html>
       font-size: 12px;
       color: #dbe2ef;
     }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 4, 8, 0.72);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 18px;
+    }
+    .modal-overlay.open {
+      display: flex;
+    }
+    .modal {
+      width: min(960px, 94vw);
+      max-height: 86vh;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(10, 14, 22, 0.96);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      display: grid;
+      grid-template-rows: auto 1fr;
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 14px;
+      background: rgba(255,255,255,0.03);
+    }
+    .modal-title {
+      font-size: 13px;
+      color: var(--muted);
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .modal-close {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: rgba(255,255,255,0.04);
+      color: var(--text);
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .modal-close:hover {
+      border-color: rgba(140, 200, 255, 0.45);
+      background: rgba(102, 217, 255, 0.12);
+    }
+    .modal-body {
+      padding: 14px;
+      overflow: auto;
+    }
+    .modal-body pre {
+      font-size: 12px;
+      line-height: 1.45;
+    }
     .flow {
       margin: 10px 0 0;
       padding: 0;
@@ -409,7 +470,7 @@ INDEX_HTML = """<!doctype html>
 
       <section class="tx-detail">
         <h2>Transaction Details</h2>
-        <pre id="txDetail">Select a transaction to inspect heuristic output.</pre>
+        <pre id="txDetail">Click any transaction card to open details in a centered popup.</pre>
       </section>
 
     </aside>
@@ -437,6 +498,17 @@ INDEX_HTML = """<!doctype html>
       </section>
     </div>
   </div>
+  <div id="txModalOverlay" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="txModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <div id="txModalTitle" class="modal-title">Transaction Details</div>
+        <button id="txModalClose" class="modal-close" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <pre id="txModalBody"></pre>
+      </div>
+    </div>
+  </div>
 
   <script>
     let report = null;
@@ -448,8 +520,20 @@ INDEX_HTML = """<!doctype html>
     const txList = document.getElementById('txList');
     const txMeta = document.getElementById('txMeta');
     const txDetail = document.getElementById('txDetail');
+    const txModalOverlay = document.getElementById('txModalOverlay');
+    const txModalBody = document.getElementById('txModalBody');
+    const txModalClose = document.getElementById('txModalClose');
     const statsGrid = document.getElementById('statsGrid');
     const heuristicChips = document.getElementById('heuristicChips');
+
+    function openTxModal(tx) {
+      txModalBody.textContent = JSON.stringify(tx, null, 2);
+      txModalOverlay.classList.add('open');
+    }
+
+    function closeTxModal() {
+      txModalOverlay.classList.remove('open');
+    }
 
     fetch('/api/background').then(r => {
       if (r.ok) document.body.classList.add('bg');
@@ -539,11 +623,22 @@ INDEX_HTML = """<!doctype html>
           <div class="tx-fired"><strong>Heuristics:</strong> ${fired.length ? fired.join(', ') : 'none'}</div>
         `;
         div.onclick = () => {
-          txDetail.textContent = JSON.stringify(tx, null, 2);
+          txDetail.textContent = `Opened details for ${tx.txid.slice(0, 12)}... in popup`;
+          openTxModal(tx);
         };
         txList.appendChild(div);
       });
     }
+
+    txModalClose.addEventListener('click', closeTxModal);
+    txModalOverlay.addEventListener('click', (e) => {
+      if (e.target === txModalOverlay) closeTxModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && txModalOverlay.classList.contains('open')) {
+        closeTxModal();
+      }
+    });
 
     fileSelect.addEventListener('change', () => loadReport(fileSelect.value));
     blockSelect.addEventListener('change', () => selectBlock(Number(blockSelect.value)));
