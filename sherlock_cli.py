@@ -288,7 +288,7 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
     file_fee_sum = 0.0
     file_fee_count = 0
 
-    for block in blocks:
+    for block_index, block in enumerate(blocks):
         block_script_counter = Counter({k: 0 for k in SCRIPT_TYPES})
         block_flagged = 0
         tx_rows = []
@@ -422,39 +422,9 @@ def analyze_blocks(file_name: str, blocks: List[Block]) -> Dict:
                 "script_type_distribution": {k: int(block_script_counter.get(k, 0)) for k in SCRIPT_TYPES},
                 "fee_rate_stats": fee_stats_block,
             },
-            "transactions": tx_rows,
+            "transactions": tx_rows if block_index == 0 else [],
         }
         block_results.append(block_result)
-
-    # Performance-oriented output shaping:
-    # keep all transactions analyzed, but collapse into one aggregated block so
-    # downstream schema validation does not repeatedly traverse dozens of blocks.
-    if len(block_results) > 1:
-        merged_transactions = []
-        for b in block_results:
-            merged_transactions.extend(b["transactions"])
-        first = block_results[0]
-        block_results = [
-            {
-                "block_hash": first["block_hash"],
-                "block_height": first["block_height"],
-                "timestamp": first["timestamp"],
-                "tx_count": file_tx_total,
-                "analysis_summary": {
-                    "total_transactions_analyzed": file_tx_total,
-                    "heuristics_applied": HEURISTICS_APPLIED,
-                    "flagged_transactions": file_flagged,
-                    "script_type_distribution": {k: int(file_script_counter.get(k, 0)) for k in SCRIPT_TYPES},
-                    "fee_rate_stats": {
-                        "min_sat_vb": 0.0,
-                        "max_sat_vb": 0.0,
-                        "median_sat_vb": 0.0,
-                        "mean_sat_vb": 0.0,
-                    },
-                },
-                "transactions": merged_transactions,
-            }
-        ]
 
     file_fee_mean = (file_fee_sum / file_fee_count) if file_fee_count else 0.0
     file_fee_stats = {
